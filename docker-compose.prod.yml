@@ -1,0 +1,124 @@
+version: '3.8'
+
+services:
+  app:
+    image: ${DOCKER_REGISTRY:-docker.io}/${DOCKER_USERNAME:-api-usuarios-nextjs}/api-usuarios-nextjs:${TAG:-latest}
+    container_name: api-usuarios-nextjs-prod
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=${PRODUCTION_DATABASE_URL}
+      - JWT_SECRET=${PRODUCTION_JWT_SECRET}
+      - NEXTAUTH_SECRET=${PRODUCTION_NEXTAUTH_SECRET}
+      - NEXTAUTH_URL=${PRODUCTION_NEXTAUTH_URL}
+    volumes:
+      - production-data:/app/data
+      - production-logs:/app/logs
+    restart: unless-stopped
+    networks:
+      - production-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      replicas: 3
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.5'
+          memory: 256M
+
+  nginx:
+    image: nginx:alpine
+    container_name: nginx-proxy-prod
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf
+      - ./ssl:/etc/nginx/ssl
+      - nginx-logs:/var/log/nginx
+    depends_on:
+      - app
+    restart: unless-stopped
+    networks:
+      - production-network
+
+  # Monitoring stack
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus-prod
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=200h'
+      - '--web.enable-lifecycle'
+    networks:
+      - production-network
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana-prod
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_INSTALL_PLUGINS=grafana-clock-panel,grafana-simple-json-datasource
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
+    depends_on:
+      - prometheus
+    networks:
+      - production-network
+
+  # Backup service
+  backup:
+    image: alpine:latest
+    container_name: backup-service
+    volumes:
+      - production-data:/data:ro
+      - ./backups:/backups
+    environment:
+      - BACKUP_RETENTION_DAYS=30
+    command: |
+      sh -c "
+        apk add --no-cache tar
+        while true; do
+          echo 'Creating backup...'
+          tar czf /backups/api-backup-$(date +%Y%m%d_%H%M%S).tar.gz -C /data .
+          echo 'Cleaning old backups...'
+          find /backups -name 'api-backup-*.tar.gz' -mtime +${BACKUP_RETENTION_DAYS} -delete
+          echo 'Backup completed. Sleeping for 24 hours...'
+          sleep 86400
+        done
+      "
+    networks:
+      - production-network
+    profiles:
+      - backup
+
+volumes:
+  production-data:
+  production-logs:
+  prometheus-data:
+  grafana-data:
+  nginx-logs:
+
+networks:
+  production-network:
+    driver: bridge

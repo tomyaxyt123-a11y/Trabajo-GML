@@ -1,0 +1,49 @@
+version: '3.8'
+
+services:
+  app:
+    build: 
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: api-usuarios-nextjs-dev
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=development
+      - DATABASE_URL=file:./data/dev.db
+      - JWT_SECRET=dev-jwt-secret-not-for-production
+      - NEXTAUTH_SECRET=dev-nextauth-secret-not-for-production
+      - NEXTAUTH_URL=http://localhost:3000
+    volumes:
+      - ./:/app
+      - /app/node_modules
+      - /app/.next
+      - ./data:/app/data
+    restart: unless-stopped
+    networks:
+      - dev-network
+    command: npm run dev
+
+  studio:
+    image: node:18-alpine
+    container_name: prisma-studio-dev
+    working_dir: /app
+    command: npx prisma studio --port 5555 --host 0.0.0.0
+    ports:
+      - "5555:5555"
+    volumes:
+      - ./:/app
+      - ./data:/app/data
+    environment:
+      - DATABASE_URL=file:./data/dev.db
+    networks:
+      - dev-network
+    depends_on:
+      - app
+
+volumes:
+  node_modules:
+
+networks:
+  dev-network:
+    driver: bridge
