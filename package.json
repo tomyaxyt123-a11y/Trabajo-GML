@@ -13,7 +13,7 @@
     "db:reset": "prisma db push --force-reset && npm run db:seed"
   },
   "dependencies": {
-    "@hookform/resolvers": "^3.10.0",
+    "@hookform/resolvers": "^5.2.2",
     "@prisma/client": "^6.4.0",
     "@radix-ui/react-accordion": "^1.2.5",
     "@radix-ui/react-alert-dialog": "^1.1.5",
